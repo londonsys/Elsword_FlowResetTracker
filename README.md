@@ -1,6 +1,6 @@
 # Elsword FlowReset
 
-Standalone beginner-friendly C# project for Windows x64 (.NET 8, WinForms, OpenCvSharp). No Python required.
+Standalone beginner-friendly C# project for Windows x64 (.NET 8, WinForms, OpenCvSharp).
 
 ## Features
 
