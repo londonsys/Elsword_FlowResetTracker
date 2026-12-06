@@ -35,3 +35,9 @@ Build-up stages are detected internally; no separate stage tile is shown. The ov
 
 ## Colour-independent reset recognition
 The reset message is matched using local RGB contrast and letter shape rather than a blue-only filter. The 500 ms scan interval is unchanged. Very low contrast or obscured text may still be missed.
+
+## Faster buff acquisition
+The last matched position and nearby icon sizes are searched first. The wide search keeps a six-template budget per scan and can stop early for strong matches. A strong active-icon match with an unambiguous countdown can bypass the second build-up confirmation. Uncertain stage changes and the existing countdown restart/desync guards remain unchanged. The scan interval is still 500 ms. This update has not been compiled or tested on Windows.
+
+## Activation fix
+A recent confirmed x2 stage followed by a strong active-icon match can start the countdown even if the first digits are unreadable. A provisional 59-second value (including the usual offset) is corrected by normal OCR. Starting the tracker with an already-active buff still requires a valid digit reading. The six-template wide-search budget is unchanged, but idle gaps between complete search cycles are removed. The 500 ms interval remains unchanged. This source update has not been compiled or tested on Windows.

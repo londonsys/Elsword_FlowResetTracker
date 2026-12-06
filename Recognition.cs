@@ -77,29 +77,53 @@ sealed class Recognition
             return best;
         }
         var whole=new Rect(0,0,frame.Width,frame.Height);
-        if(cached is Hit h)
+        int? wideSize = null;
+        if (cached is Hit h)
         {
-            int x=Math.Max(0,h.X-80),y=Math.Max(0,h.Y-80);
-            Probe(h.Size,new Rect(x,y,Math.Min(frame.Width,h.X+h.Size+80)-x,Math.Min(frame.Height,h.Y+h.Size+80)-y));
-            if(best.Score>=.85)return Finish();
-            if(now-lastWide>=.5)
+            int x = Math.Max(0, h.X - 80);
+            int y = Math.Max(0, h.Y - 80);
+            if (x < frame.Width && y < frame.Height)
             {
-                lastWide=now;
-                Probe(h.Size,whole);
-                if(best.Score>=.90)return Finish();
+                Rect local = new Rect(x, y, Math.Min(frame.Width, h.X + h.Size + 84) - x,
+                    Math.Min(frame.Height, h.Y + h.Size + 84) - y);
+                Probe(h.Size, local);
+                if (best.Score >= .85) return Finish();
+                // A small HUD size change can be found cheaply near the old position.
+                foreach (int offset in new int[] { -1, 1, -2, 2 })
+                {
+                    int size = h.Size + offset;
+                    if (icons.ContainsKey(size)) Probe(size, local);
+                }
+                if (best.Score >= .85) return Finish();
             }
-            if(best.Score>.78)return Finish();
+            // Buffs may move when other icons appear or expire.
+            if (now - lastWide >= .5)
+            {
+                lastWide = now;
+                wideSize = h.Size;
+                Probe(h.Size, whole);
+                if (best.Score >= .90) return Finish();
+            }
+            if (best.Score > .78) return Finish();
         }
-        if(pending.Count==0&&now-lastFull>=1)
+        if (pending.Count == 0)
         {
-            lastFull=now;
-            pending=new Queue<int>(icons.Keys.OrderBy(s=>Math.Abs(s-(cached?.Size??38))));
+            lastFull = now;
+            // Start with the last known size, or the original 38px template.
+            pending = new Queue<int>(icons.Keys.OrderBy(s => Math.Abs(s - (cached?.Size ?? 38))));
         }
-        for(int i=0;i<6&&pending.Count>0;i++)
+        // Keep the existing six-wide-search budget, including the cached size.
+        int budget = wideSize.HasValue ? 5 : 6;
+        bool searchedBatch = pending.Count > 0;
+        while (budget > 0 && pending.Count > 0)
         {
-            Probe(pending.Dequeue(),whole);
-            if(pending.Count==0)lastFull=now;
+            int size = pending.Dequeue();
+            if (size == wideSize) continue;
+            Probe(size, whole);
+            budget--;
+            if (best.Score >= .97) return Finish();
         }
+        if (searchedBatch && pending.Count == 0) lastFull = now;
         return Finish();
     }
     public bool Message(Mat frame,double now)

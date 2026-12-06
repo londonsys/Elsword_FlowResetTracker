@@ -20,6 +20,7 @@ sealed class FlowReset : Overlay
     private int missingScans;
     private int pendingStage = -1;
     private int stageScans;
+    private double lastConfirmedStageTwo = double.NegativeInfinity;
     private bool resetReady;
     private Mat? debug;
     private Hit? hit;
@@ -97,8 +98,26 @@ sealed class FlowReset : Overlay
             }
             using Mat buff = new Mat(frame, new Rect(match.X, match.Y, match.Size, match.Size));
             missingScans = 0;
+            double observedAt = Now;
             int detectedStage = BuffStage.Read(buff);
-            // Confirm changes twice to avoid flicker from one imperfect scan.
+            // Read digits once, and only on an icon with countdown markings.
+            int? normal = null;
+            int? high = null;
+            if (detectedStage == 3)
+            {
+                (normal, high) = recognition.Digits(buff);
+            }
+            // A strong icon match with a valid, unambiguous reading can start
+            // immediately. Weak or conflicting readings still need two scans.
+            bool clearReading = normal.HasValue && normal.Value > 0 && normal.Value <= 60
+                && (!high.HasValue || high == normal);
+            bool clearRefresh = !normal.HasValue && high.HasValue && high.Value >= 58 && high.Value <= 60;
+            bool clearActive = detectedStage == 3 && match.Score >= .90 && (clearReading || clearRefresh);
+            // A recent confirmed x2 icon followed by a strong active icon is
+            // evidence of activation even when the first digits are unreadable.
+            bool freshActivation = buildStage == 2 && detectedStage == 3
+                && match.Score >= .90 && observedAt - lastConfirmedStageTwo <= 2.0;
+            // Confirm other changes twice to avoid flicker from one imperfect scan.
             if (detectedStage != pendingStage)
             {
                 pendingStage = detectedStage;
@@ -108,16 +127,33 @@ sealed class FlowReset : Overlay
             {
                 stageScans++;
             }
-            if (stageScans >= 2 && buildStage != detectedStage)
+            if ((stageScans >= 2 || clearActive || freshActivation) && buildStage != detectedStage)
             {
                 buildStage = detectedStage;
                 countdown.Clear();
+                if (freshActivation)
+                {
+                    // Prefer a credible initial reading; otherwise use a provisional 59.
+                    int? initial = null;
+                    if (high.HasValue && high.Value >= 55 && high.Value <= 60)
+                    {
+                        initial = high;
+                    }
+                    else if (normal.HasValue && normal.Value >= 55 && normal.Value <= 60)
+                    {
+                        initial = normal;
+                    }
+                    countdown.Observe(initial ?? 60, null, observedAt);
+                }
+            }
+            if (buildStage == 2 && detectedStage == 2)
+            {
+                lastConfirmedStageTwo = observedAt;
             }
             // Never interpret the stack marker or an unnumbered icon as time.
-            if (detectedStage == 3 && buildStage == 3)
+            if (detectedStage == 3 && buildStage == 3 && !freshActivation)
             {
-                (int? normal, int? high) = recognition.Digits(buff);
-                countdown.Observe(normal, high, Now);
+                countdown.Observe(normal, high, observedAt);
             }
         }
         catch
@@ -135,6 +171,7 @@ sealed class FlowReset : Overlay
         if (missingScans >= 2)
         {
             buildStage = 0;
+            lastConfirmedStageTwo = double.NegativeInfinity;
             countdown.Clear();
         }
     }
@@ -291,6 +328,7 @@ sealed class FlowReset : Overlay
         recognition.Clear();
         countdown.Clear();
         buildStage = 0;
+        lastConfirmedStageTwo = double.NegativeInfinity;
         pendingStage = -1;
         stageScans = 0;
         missingScans = 0;
