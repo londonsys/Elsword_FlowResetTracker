@@ -10,7 +10,7 @@ Port of V28 EN: 500 ms capture, 100 ms display, single OpenCV thread, cached and
 
     The buff/debuff bar has to be on the upper right side of the Game Window
     The Game has to run on either Fullscreen or Windowed Fullscreen
-    You have to start the "Start.cmd" as Administrator
+    Start the .exe as Admin
 
 
 ## Build and run
