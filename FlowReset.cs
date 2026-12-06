@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using System.Text.Json;
 using OpenCvSharp;
 using Timer = System.Windows.Forms.Timer;
 using Rectangle = System.Drawing.Rectangle;
@@ -24,6 +25,10 @@ sealed class FlowReset : Overlay
     private bool resetReady;
     private Mat? debug;
     private Hit? hit;
+    private bool selectingArea;
+    // Store monitor-relative coordinates, together with the monitor resolution.
+    private readonly string searchAreaPath = Asset("search_areas.json");
+    private Dictionary<string, int[]> searchAreas = new Dictionary<string, int[]>();
 
     public FlowReset() : base("FlowReset", 2)
     {
@@ -35,6 +40,7 @@ sealed class FlowReset : Overlay
         {
             graphics.FillRectangle(Brushes.Black, 22, 24, 15, 13);
         }
+        LoadSearchAreas();
         CreateMenu();
         scan.Interval = ScanIntervalMs;
         scan.Tick += ScanTick;
@@ -77,9 +83,7 @@ sealed class FlowReset : Overlay
 
     private void FindBuff(Rectangle screen)
     {
-        int left = (int)(screen.Width * SearchLeft);
-        Rectangle area = new Rectangle(screen.X + left, screen.Y, screen.Width - left,
-            (int)(screen.Height * SearchHeight));
+        Rectangle area = GetSearchArea(screen);
         try
         {
             using Mat frame = Capture(area);
@@ -196,6 +200,7 @@ sealed class FlowReset : Overlay
     protected override void KeyPressed(int key)
     {
         // The number keys 1 to 6 consume a reset. CTRL does not.
+        if (selectingArea) return;
         bool skillKey = (key >= (int)Keys.D1 && key <= (int)Keys.D6) ||
                         (key >= (int)Keys.NumPad1 && key <= (int)Keys.NumPad6);
         if (skillKey)
@@ -211,6 +216,7 @@ sealed class FlowReset : Overlay
         e.Graphics.Clear(BackColor);
         DrawReset(e.Graphics);
         DrawBuff(e.Graphics);
+        DrawResizeGrip(e.Graphics, 2);
     }
 
     private void DrawReset(Graphics g)
@@ -280,10 +286,123 @@ sealed class FlowReset : Overlay
             monitors.DropDownItems.Add(item);
         }
         Menu.Items.Add(monitors);
+        Menu.Items.Add("Select buff search area...", null, SelectAreaClicked);
+        Menu.Items.Add("Restore default buff search area", null, RestoreAreaClicked);
         Menu.Items.Add("Restore default overlay position", null, RestorePositionClicked);
         Menu.Items.Add("Start 60-second countdown manually", null, ManualStartClicked);
         Menu.Items.Add("Save debug image", null, DebugClicked);
         Menu.Items.Add("Exit", null, ExitClicked);
+    }
+
+    private string SearchAreaKey()
+    {
+        Screen screen = Screen.AllScreens[MonitorIndex];
+        return screen.DeviceName + "|" + screen.Bounds.Width + "x" + screen.Bounds.Height;
+    }
+
+    private Rectangle GetSearchArea(Rectangle screen)
+    {
+        if (searchAreas.TryGetValue(SearchAreaKey(), out int[]? saved) && saved != null && saved.Length == 4)
+        {
+            Rectangle relative = new Rectangle(saved[0], saved[1], saved[2], saved[3]);
+            Rectangle monitor = new Rectangle(0, 0, screen.Width, screen.Height);
+            if (relative.Width >= 64 && relative.Height >= 64 && monitor.Contains(relative))
+            {
+                relative.Offset(screen.Location);
+                return relative;
+            }
+        }
+        int left = (int)(screen.Width * SearchLeft);
+        return new Rectangle(screen.X + left, screen.Y, screen.Width - left,
+                             (int)(screen.Height * SearchHeight));
+    }
+
+    private void LoadSearchAreas()
+    {
+        try
+        {
+            if (File.Exists(searchAreaPath))
+            {
+                searchAreas = JsonSerializer.Deserialize<Dictionary<string, int[]>>(File.ReadAllText(searchAreaPath))
+                              ?? new Dictionary<string, int[]>();
+            }
+        }
+        catch { }
+    }
+
+    private void SaveSearchAreas()
+    {
+        try
+        {
+            File.WriteAllText(searchAreaPath, JsonSerializer.Serialize(searchAreas));
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show("Could not save search area: " + error.Message);
+        }
+    }
+
+    private void SelectAreaClicked(object? sender, EventArgs e)
+    {
+        // Wait until the right-click menu has closed before capturing the screen.
+        BeginInvoke(new Action(SelectSearchArea));
+    }
+
+    private void SelectSearchArea()
+    {
+        selectingArea = true;
+        scan.Stop();
+        display.Stop();
+        Hide();
+        try
+        {
+            Rectangle screen = Screen.AllScreens[MonitorIndex].Bounds;
+            using Bitmap screenshot = new Bitmap(screen.Width, screen.Height);
+            using (Graphics graphics = Graphics.FromImage(screenshot))
+            {
+                graphics.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
+            }
+            using SearchAreaPicker picker = new SearchAreaPicker(screen, screenshot);
+            if (picker.ShowDialog() == DialogResult.OK)
+            {
+                Rectangle area = picker.SelectedArea;
+                searchAreas[SearchAreaKey()] = new int[] { area.X, area.Y, area.Width, area.Height };
+                SaveSearchAreas();
+                ResetBuffSearch();
+            }
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show("Could not select search area: " + error.Message);
+        }
+        finally
+        {
+            Show();
+            selectingArea = false;
+            KeepOverlayOnTop();
+            scan.Start();
+            display.Start();
+            Invalidate();
+        }
+    }
+
+    private void RestoreAreaClicked(object? sender, EventArgs e)
+    {
+        searchAreas.Remove(SearchAreaKey());
+        SaveSearchAreas();
+        ResetBuffSearch();
+    }
+
+    private void ResetBuffSearch()
+    {
+        recognition.ClearBuffSearch();
+        hit = null;
+        if (debug != null)
+        {
+            debug.Dispose();
+            debug = null;
+        }
+        // Keep the current timer and reset availability until the next scan.
     }
 
     private void MonitorClicked(object? sender, EventArgs e)

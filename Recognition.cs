@@ -49,10 +49,15 @@ sealed class Recognition
     }
     public void Clear()
     {
+        ClearBuffSearch();
+        lastSeen=-100;
+        latched=false;
+    }
+    public void ClearBuffSearch()
+    {
         cached=null;
         pending.Clear();
-        lastFull=lastWide=lastSeen=-100;
-        latched=false;
+        lastFull=lastWide=-100;
     }
     public Hit Find(Mat frame,double now)
     {
