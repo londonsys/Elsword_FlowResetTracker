@@ -16,21 +16,21 @@ sealed class Recognition
     bool latched;
     public Recognition()
     {
-        using var original=Cv2.ImRead(Path.Combine(AppContext.BaseDirectory,"crystal.png"));
+        using var original=Cv2.ImRead(Path.Combine(AppContext.BaseDirectory,"Assets","crystal.png"));
         for(int s=22;s<=64;s++)
         {
             using var t=new Mat();
             Cv2.Resize(original,t,new S(s,s));
             icons[s]=new Mat(t,new Rect(0,0,s,(int)(s*.58))).Clone();
         }
-        using var text=Cv2.ImRead(Path.Combine(AppContext.BaseDirectory,"flow_text.png"),ImreadModes.Grayscale);
+        using var text=Cv2.ImRead(Path.Combine(AppContext.BaseDirectory,"Assets","flow_text.png"),ImreadModes.Grayscale);
         for(int i=11;i<=30;i++)
         {
             var t=new Mat();
             Cv2.Resize(text,t,new S(),i*.025,i*.025,InterpolationFlags.Area);
             messages.Add(t);
         }
-        using var b=new BinaryReader(File.OpenRead(Path.Combine(AppContext.BaseDirectory,"digits.bin")));
+        using var b=new BinaryReader(File.OpenRead(Path.Combine(AppContext.BaseDirectory,"Assets","digits.bin")));
         int count=b.ReadInt32();
         for(int i=0;i<count;i++)
         {
@@ -104,27 +104,45 @@ sealed class Recognition
     }
     public bool Message(Mat frame,double now)
     {
-        using var blue=new Mat();
-        Cv2.InRange(frame,new Scalar(121,0,0),new Scalar(255,64,64),blue);
-        using var mask=new Mat();
-        Cv2.Resize(blue,mask,new S(),.5,.5,InterpolationFlags.Area);
-        double best=0;
-        if(Cv2.CountNonZero(mask)>=40)
+        // Find thin strokes by their local contrast, not their colour.
+        // Both light and dark letters are considered in every RGB channel.
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new S(5, 5));
+        using var light = new Mat();
+        using var dark = new Mat();
+        using var contrast = new Mat();
+        Cv2.MorphologyEx(frame, light, MorphTypes.TopHat, kernel);
+        Cv2.MorphologyEx(frame, dark, MorphTypes.BlackHat, kernel);
+        Cv2.Max(light, dark, contrast);
+        using var blue = new Mat();
+        using var green = new Mat();
+        using var red = new Mat();
+        Cv2.ExtractChannel(contrast, blue, 0);
+        Cv2.ExtractChannel(contrast, green, 1);
+        Cv2.ExtractChannel(contrast, red, 2);
+        using var strongest = new Mat();
+        Cv2.Max(blue, green, strongest);
+        Cv2.Max(strongest, red, strongest);
+        using var strokes = new Mat();
+        Cv2.Threshold(strongest, strokes, 45, 255, ThresholdTypes.Binary);
+        using var mask = new Mat();
+        Cv2.Resize(strokes, mask, new S(), .5, .5, InterpolationFlags.Area);
+        double best = 0;
+        if (Cv2.CountNonZero(mask) >= 40)
         {
-            var r=Cv2.BoundingRect(mask);
-            int ph=messages.Max(t=>t.Height)-1,pw=messages.Max(t=>t.Width)-1;
-            int x=Math.Max(0,r.X-pw),y=Math.Max(0,r.Y-ph);
-            using var roi=new Mat(mask,new Rect(x,y,Math.Min(mask.Width,r.Right+pw)-x,Math.Min(mask.Height,r.Bottom+ph)-y));
-            foreach(var t in messages)
+            foreach (Mat template in messages)
             {
-                if(t.Width>roi.Width||t.Height>roi.Height)continue;
-                using var result=new Mat();
-                Cv2.MatchTemplate(roi,t,result,TemplateMatchModes.CCorrNormed);
-                Cv2.MinMaxLoc(result,out _,out double v,out _,out P ignored);
-                best=Math.Max(best,v);
+                if (template.Width > mask.Width || template.Height > mask.Height)
+                {
+                    continue;
+                }
+                using var result = new Mat();
+                // Mean-centred matching rejects busy backgrounds more effectively.
+                Cv2.MatchTemplate(mask, template, result, TemplateMatchModes.CCoeffNormed);
+                Cv2.MinMaxLoc(result, out _, out double score, out _, out P ignored);
+                best = Math.Max(best, score);
             }
         }
-        if(best>=.79)
+        if(best>=.50)
         {
             lastSeen=now;
             if(!latched)

@@ -6,6 +6,9 @@ sealed class Countdown
     private int? lastNumber;
     private int? restartCandidate;
     private double candidateTime;
+    private int? correctionNumber;
+    private double correctionTime;
+    private int correctionCount;
 
     public int? Remaining(double now)
     {
@@ -22,17 +25,20 @@ sealed class Countdown
         endTime = null;
         lastNumber = null;
         restartCandidate = null;
+        ClearCorrection();
     }
 
     public void Start(double now)
     {
         endTime = now + 60;
         restartCandidate = null;
+        ClearCorrection();
     }
 
     public void MissingIcon()
     {
         restartCandidate = null;
+        ClearCorrection();
     }
 
     // Only readings near 60 can be evidence of a new buff.
@@ -62,8 +68,9 @@ sealed class Countdown
 
             if (possibleRestart.HasValue)
             {
+                ClearCorrection();
                 // Confirm a new buff using two consecutive compatible readings.
-                bool confirmed = restartCandidate.HasValue && now - candidateTime <= 0.6
+                bool confirmed = restartCandidate.HasValue && now - candidateTime <= 1.4
                     && (possibleRestart == restartCandidate || possibleRestart == restartCandidate - 1);
                 if (confirmed)
                 {
@@ -81,11 +88,20 @@ sealed class Countdown
             {
                 restartCandidate = null;
                 accepted = ClosestNumber(normal, high, expected.Value);
+                if (accepted.HasValue)
+                {
+                    ClearCorrection();
+                }
+                else
+                {
+                    accepted = ConfirmLowerReading(normal, expected.Value, now);
+                }
             }
         }
         else
         {
             restartCandidate = null;
+            ClearCorrection();
             accepted = normal;
             if (accepted == null)
             {
@@ -97,12 +113,47 @@ sealed class Countdown
         if (accepted.HasValue)
         {
             // Do not repeatedly extend the timer when the same digit is read.
-            if (restarted || endTime == null || accepted != lastNumber)
+            if (restarted || endTime == null || accepted != lastNumber ||
+                (expected.HasValue && Math.Abs(accepted.Value - 1 - expected.Value) > 2))
             {
                 endTime = now + Math.Max(0, accepted.Value - 1);
             }
             lastNumber = accepted;
         }
+    }
+
+    private void ClearCorrection()
+    {
+        correctionNumber = null;
+        correctionCount = 0;
+    }
+
+    // Correct a stale timer only after three consistent, lower OCR readings.
+    // Never use this rule for large upward jumps (e.g. 35 -> 55).
+    private int? ConfirmLowerReading(int? number, int expected, double now)
+    {
+        if (!number.HasValue || number.Value - 1 >= expected - 1)
+        {
+            ClearCorrection();
+            return null;
+        }
+        if (correctionNumber.HasValue && now - correctionTime <= 1.4 &&
+            number.Value <= correctionNumber.Value && number.Value >= correctionNumber.Value - 2)
+        {
+            correctionCount++;
+        }
+        else
+        {
+            correctionCount = 1;
+        }
+        correctionNumber = number;
+        correctionTime = now;
+        if (correctionCount >= 3)
+        {
+            ClearCorrection();
+            return number;
+        }
+        return null;
     }
 
     // Accept only numbers that are close to the current countdown.

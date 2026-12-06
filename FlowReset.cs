@@ -16,7 +16,10 @@ sealed class FlowReset : Overlay
     private readonly Bitmap icon;
     private readonly Timer scan = new Timer();
     private readonly Timer display = new Timer();
-    private bool buffFound;
+    private int buildStage;
+    private int missingScans;
+    private int pendingStage = -1;
+    private int stageScans;
     private bool resetReady;
     private Mat? debug;
     private Hit? hit;
@@ -24,8 +27,8 @@ sealed class FlowReset : Overlay
     public FlowReset() : base("FlowReset", 2)
     {
         ShowIcon = true;
-        Icon = new System.Drawing.Icon(Asset("Flow.ico"));
-        using Bitmap original = new Bitmap(Asset("crystal.png"));
+        Icon = new System.Drawing.Icon(Asset("Assets/Flow.ico"));
+        using Bitmap original = new Bitmap(Asset("Assets/crystal.png"));
         icon = new Bitmap(original);
         using (Graphics graphics = Graphics.FromImage(icon))
         {
@@ -67,6 +70,7 @@ sealed class FlowReset : Overlay
         Rectangle screen = Screen.AllScreens[MonitorIndex].Bounds;
         FindBuff(screen);
         FindResetMessage(screen);
+        KeepOverlayOnTop();
         Invalidate();
     }
 
@@ -80,7 +84,7 @@ sealed class FlowReset : Overlay
             using Mat frame = Capture(area);
             Hit match = recognition.Find(frame, Now);
             hit = match;
-            buffFound = match.Score > 0.78;
+            bool buffFound = match.Score > 0.78;
             if (debug != null)
             {
                 debug.Dispose();
@@ -88,17 +92,50 @@ sealed class FlowReset : Overlay
             debug = frame.Clone();
             if (!buffFound || match.X + match.Size > frame.Width || match.Y + match.Size > frame.Height)
             {
-                countdown.MissingIcon();
+                MissingBuff();
                 return;
             }
             using Mat buff = new Mat(frame, new Rect(match.X, match.Y, match.Size, match.Size));
-            (int? normal, int? high) = recognition.Digits(buff);
-            countdown.Observe(normal, high, Now);
+            missingScans = 0;
+            int detectedStage = BuffStage.Read(buff);
+            // Confirm changes twice to avoid flicker from one imperfect scan.
+            if (detectedStage != pendingStage)
+            {
+                pendingStage = detectedStage;
+                stageScans = 1;
+            }
+            else
+            {
+                stageScans++;
+            }
+            if (stageScans >= 2 && buildStage != detectedStage)
+            {
+                buildStage = detectedStage;
+                countdown.Clear();
+            }
+            // Never interpret the stack marker or an unnumbered icon as time.
+            if (detectedStage == 3 && buildStage == 3)
+            {
+                (int? normal, int? high) = recognition.Digits(buff);
+                countdown.Observe(normal, high, Now);
+            }
         }
         catch
         {
-            buffFound = false;
-            countdown.MissingIcon();
+            MissingBuff();
+        }
+    }
+
+    private void MissingBuff()
+    {
+        missingScans++;
+        pendingStage = -1;
+        stageScans = 0;
+        countdown.MissingIcon();
+        if (missingScans >= 2)
+        {
+            buildStage = 0;
+            countdown.Clear();
         }
     }
 
@@ -158,11 +195,18 @@ sealed class FlowReset : Overlay
     {
         Rectangle area = new Rectangle(0, Side + 4, Side, Side);
         g.DrawImage(icon, area);
-        if (!buffFound)
+        if (buildStage != 3)
         {
             using SolidBrush shade = new SolidBrush(Color.FromArgb(160, 0, 0, 0));
             g.FillRectangle(shade, area);
-            Label(g, area, "No Flow\nBuff found", "#dddddd", .17f);
+            if (buildStage == 0)
+            {
+                Label(g, area, "No Flow\nBuff found", "#dddddd", .17f);
+            }
+            else
+            {
+                Label(g, area, "Building\nFlow", "#ffdb75", .17f);
+            }
             return;
         }
         int? seconds = countdown.Remaining(Now);
@@ -222,6 +266,10 @@ sealed class FlowReset : Overlay
 
     private void ManualStartClicked(object? sender, EventArgs e)
     {
+        buildStage = 3;
+        pendingStage = 3;
+        stageScans = 2;
+        missingScans = 0;
         countdown.Start(Now);
         Invalidate();
     }
@@ -242,7 +290,10 @@ sealed class FlowReset : Overlay
         DefaultPosition();
         recognition.Clear();
         countdown.Clear();
-        buffFound = false;
+        buildStage = 0;
+        pendingStage = -1;
+        stageScans = 0;
+        missingScans = 0;
         resetReady = false;
         Save();
         Invalidate();

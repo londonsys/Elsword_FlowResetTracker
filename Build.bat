@@ -13,5 +13,11 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+if not exist "publish\FlowReset.exe" (
+    echo ERROR: Published EXE missing.
+    pause
+    exit /b 1
+)
+for /r publish %%F in (*.pdb) do del /q "%%F"
 echo Build successful. Open publish\FlowReset.exe.
 pause
