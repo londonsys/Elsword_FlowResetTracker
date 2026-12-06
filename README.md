@@ -8,9 +8,7 @@ Port of V28 EN: 500 ms capture, 100 ms display, single OpenCV thread, cached and
 
 ## In-game requirements
 
-- The buff bar must be positioned in the top-right corner of the Elsword game window.
-- Elsword must be running in fullscreen or borderless fullscreen (fullscreen windowed) mode. Regular windowed mode is not supported.
-- Borderless fullscreen is recommended if the overlay is hidden in exclusive fullscreen mode.
+- Make sure to rightclick the icon and select the area where your buffbar is located
 
 ## Build and run
 
