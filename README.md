@@ -6,6 +6,12 @@ Standalone beginner-friendly C# project for Windows x64 (.NET 8, WinForms, OpenC
 
 Port of V28 EN: 500 ms capture, 100 ms display, single OpenCV thread, cached and batched search (right 60%, top 40.25%), digit templates, -1 second offset, confirmed high-value refresh, event-only reset from blue Flow Skill CD message, keys 1–6, red warning under 10 seconds, No Reset / No Flow Buff found. Right-click for monitor, size, manual countdown, debug and exit. Drag to move.
 
+## In-game requirements
+
+- The buff bar must be positioned in the top-right corner of the Elsword game window.
+- Elsword must be running in fullscreen or borderless fullscreen (fullscreen windowed) mode. Regular windowed mode is not supported.
+- Borderless fullscreen is recommended if the overlay is hidden in exclusive fullscreen mode.
+
 ## Build and run
 
 1. Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) for Windows x64.
